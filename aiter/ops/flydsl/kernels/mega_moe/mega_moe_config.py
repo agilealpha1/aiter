@@ -202,6 +202,11 @@ DEFAULT_SMALL_M_MTPRS = (256, 512)
 SMALL_M_ROUTE_MAX_TOKENS: dict = {
     (V41_FLASH_EP8_LAYOUT, 1024, "a4w4"): 408,
     (V41_FLASH_EP8_LAYOUT, 1024, "a8w4"): 383,
+    **{
+        (K3_EP8_LAYOUT, capacity, quant): 384
+        for capacity in (1024, 2048, 4096, 8192, 16384, 32768)
+        for quant in ("a4w4", "a8w4")
+    },
 }
 # Small-input capacities past SMALL_M_MAX_MTPR, per (world_size, experts_per_rank, model_dim, inter_dim). The EP8 /
 # EP4 / EP2 DSpark draft MoE (16 / 32 / 64 experts a rank, topk 3): its 1024-token small-input runtime takes the
