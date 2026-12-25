@@ -1914,15 +1914,19 @@ _GROUPED = (1, 4, "grouped")
 
 def test_s1f_queue_policy(monkeypatch):
     """The GEMM1 queues each step gets: domain queues for the grouped placed
-    W1 only, walked with a fixed stride on the small steps."""
+    W1 only, walked with a fixed stride on the small steps, and the global
+    order between those and the domain queues' token bound at 128 rows."""
     for name in ("XCC_QUEUE", "LOC_QUEUE", "LOC_STATIC"):
         monkeypatch.delenv(f"AITER_MEGA_S1F_{name}", raising=False)
     for tile_m, tokens, want in (
         (32, 192, (0, 1, 1)),
         (96, 768, (0, 1, 1)),
         (128, 1024, (0, 1, 1)),
-        (128, 1025, (0, 1, 0)),
+        (128, 1025, (0, 0, 0)),
+        (128, 2048, (0, 0, 0)),
+        (128, 2049, (0, 1, 0)),
         (256, 512, (0, 1, 0)),
+        (256, 1536, (0, 1, 0)),
         (64, 1536, (1, 1, 0)),
     ):
         assert _s1f_queues(monkeypatch, tile_m, tokens, _GROUPED) == want
@@ -1934,6 +1938,8 @@ def test_s1f_queue_policy(monkeypatch):
 
 
 def test_s1f_queue_overrides(monkeypatch):
+    monkeypatch.setenv("AITER_MEGA_S1F_LOC_QUEUE", "1")
+    assert _s1f_queues(monkeypatch, 128, 1536, _GROUPED) == (0, 1, 0)
     monkeypatch.setenv("AITER_MEGA_S1F_LOC_STATIC", "0")
     assert _s1f_queues(monkeypatch, 128, 192, _GROUPED) == (0, 1, 0)
     monkeypatch.setenv("AITER_MEGA_S1F_LOC_QUEUE", "0")
