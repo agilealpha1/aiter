@@ -180,10 +180,20 @@ class _Ctx:
         q1, s1, q2, s2 = B.raw_quant_weights(
             w1[lo:hi].contiguous(), w2[lo:hi].contiguous()
         )
-        self.weights = {
-            key: B.shuffle_group(q1, s1, q2, s2, B.resolve_spec(key), EXPERTS_PER_RANK)
-            for key in set(QUANT_KEY.values())
-        }
+
+        def shuffled():
+            return {
+                key: B.shuffle_group(
+                    q1, s1, q2, s2, B.resolve_spec(key), EXPERTS_PER_RANK
+                )
+                for key in set(QUANT_KEY.values())
+            }
+
+        # The megakernel refuses the grouped IOD placement, which shuffle_group
+        # skips only while AITER_MEGAKERNEL is on.
+        self.weights = shuffled()
+        with patch.dict(os.environ, AITER_MEGAKERNEL="1"):
+            self.mk_weights = shuffled()
         self.ids, self.wts = B.make_routings(
             1, TOKENS, self.experts, TOPK, device, seed=11
         )[0]
@@ -259,7 +269,8 @@ class _Ctx:
         return MegaMoEGfx1250(**kw)
 
     def routed(self, mega, combine_wire=None, **step):
-        w1, w2, w1s, w2s = self.weights[QUANT_KEY[mega.recipe.dispatch_wire]]
+        weights = self.mk_weights if self.B.read_megakernel() else self.weights
+        w1, w2, w1s, w2s = weights[QUANT_KEY[mega.recipe.dispatch_wire]]
         return mega(
             self.B._rmsnorm(self.x),
             self.wts,
@@ -339,7 +350,7 @@ def _check_mixed_shared(ctx):
     with patch.dict(os.environ, AITER_MEGAKERNEL="1"):
         mega = ctx.build(dispatch="compact")
         try:
-            weights = ctx.weights[QUANT_KEY["fp4"]]
+            weights = ctx.mk_weights[QUANT_KEY["fp4"]]
             for shared in (se, None):
                 mega.warmup_compact_plan(weights=weights, shared_experts=shared)
             mega.warmup_compact_plan(weights=weights, shared_add=True)
