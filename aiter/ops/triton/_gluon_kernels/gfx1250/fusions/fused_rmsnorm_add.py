@@ -39,17 +39,16 @@ def _gluon_fused_rms_kernel(
     pid_m = gl.program_id(0)
     offs_m = pid_m * BLOCK_M + gl.arange(0, BLOCK_M, layout=gl.SliceLayout(1, layout))
     offs_n = gl.arange(0, BLOCK_N, layout=gl.SliceLayout(0, layout))
-    # No row mask: a row past M reads and writes row M - 1 again, with the same values.
-    rows = gl.minimum(offs_m, M - 1)
     mask_n = offs_n < N
-    mask = mask_n[None, :]
+    # The last program can have rows past M: the mask keeps one writer for each output row.
+    mask = (offs_m < M)[:, None] & mask_n[None, :]
 
     x = gl.load(
-        x_ptr + rows[:, None] * stride_xm + offs_n[None, :], mask=mask, other=0.0
+        x_ptr + offs_m[:, None] * stride_xm + offs_n[None, :], mask=mask, other=0.0
     ).to(gl.float32)
     if HAS_RES:
         res = gl.load(
-            res_ptr + rows[:, None] * stride_resm + offs_n[None, :],
+            res_ptr + offs_m[:, None] * stride_resm + offs_n[None, :],
             mask=mask,
             other=0.0,
         )
@@ -58,7 +57,7 @@ def _gluon_fused_rms_kernel(
     # The residual sum is the next layer's input: store it before the reduction.
     if HAS_RES:
         x = x + res.to(gl.float32)
-        out_res_ptrs = out_res_ptr + rows[:, None] * stride_out_resm + offs_n[None, :]
+        out_res_ptrs = out_res_ptr + offs_m[:, None] * stride_out_resm + offs_n[None, :]
         gl.store(out_res_ptrs, x.to(out_res_ptr.dtype.element_ty), mask=mask)
 
     # The sum of squares: in the wave, then across the WARPS_N waves of the row.
@@ -67,7 +66,7 @@ def _gluon_fused_rms_kernel(
         w = w + 1.0
     out = x * rstd[:, None] * w[None, :]
     gl.store(
-        out_ptr + rows[:, None] * stride_outm + offs_n[None, :],
+        out_ptr + offs_m[:, None] * stride_outm + offs_n[None, :],
         out.to(out_ptr.dtype.element_ty),
         mask=mask,
     )
