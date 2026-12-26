@@ -116,7 +116,7 @@ def _fused_rmsnorm_add_core(x, weight, epsilon, res1, gemma_norm):
 def _fused_rmsnorm_fake(
     x: torch.Tensor, weight: torch.Tensor, epsilon: float, gemma_norm: bool
 ) -> torch.Tensor:
-    return torch.empty_like(x)
+    return torch.empty_like(x, memory_format=torch.contiguous_format)
 
 
 @torch_compile_guard(gen_fake=_fused_rmsnorm_fake)
@@ -134,7 +134,8 @@ def _fused_rmsnorm_add_fake(
     res1: torch.Tensor,
     gemma_norm: bool,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    return torch.empty_like(x), torch.empty_like(x)
+    out1 = torch.empty_like(x, memory_format=torch.contiguous_format)
+    return out1, torch.empty_like(out1)
 
 
 @torch_compile_guard(gen_fake=_fused_rmsnorm_add_fake)

@@ -110,6 +110,7 @@ def run_benchmark(args):
                 weight,
                 eps,
                 res1=res1,
+                gemma_norm=args.gemma_norm,
             )
 
         es = x.element_size()
@@ -157,6 +158,12 @@ def parse_args(args: list[str] | None = None):
         action="store_true",
         default=False,
         help="Fuse a residual add ahead of the norm (FIRST_INPUT_RES path).",
+    )
+    parser.add_argument(
+        "--gemma-norm",
+        action="store_true",
+        default=False,
+        help="Scale by 1 + weight (Gemma RMSNorm) instead of weight.",
     )
     parser.add_argument(
         "--dtype",

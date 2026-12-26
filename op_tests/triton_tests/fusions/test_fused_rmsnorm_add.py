@@ -15,23 +15,23 @@ def generate_fused_rmsnorm_add_inputs(M, N, dtype, has_res):
     return x, weight, res1
 
 
-def torch_rmsnorm(x, weight, epsilon, gemma_norm):
+def torch_rmsnorm(x_f32, weight, epsilon, gemma_norm):
     # compute in float32 like the triton/gluon kernel
-    x_f32 = x.float()
     w_f32 = weight.float() + 1.0 if gemma_norm else weight.float()
-    N = x.shape[-1]
+    N = x_f32.shape[-1]
     var = torch.sum(x_f32 * x_f32, dim=-1, keepdim=True) / N
     rsigma = torch.rsqrt(var + epsilon)
     out = x_f32 * rsigma * w_f32
-    return out.to(x.dtype)
+    return out.to(weight.dtype)
 
 
 def run_torch(x, weight, epsilon, res1, gemma_norm):
     if res1 is None:
-        return torch_rmsnorm(x, weight, epsilon, gemma_norm), None
-    out_res1 = x + res1
-    out = torch_rmsnorm(out_res1, weight, epsilon, gemma_norm)
-    return out, out_res1
+        return torch_rmsnorm(x.float(), weight, epsilon, gemma_norm), None
+    # The kernels normalize the float32 sum: only the two outputs are rounded.
+    sum_f32 = x.float() + res1.float()
+    out = torch_rmsnorm(sum_f32, weight, epsilon, gemma_norm)
+    return out, sum_f32.to(x.dtype)
 
 
 def run_triton(x, weight, epsilon, res1, gemma_norm):
@@ -67,6 +67,9 @@ def get_vals():
         (173, 409),
         (71, 3571),
         (16380, 1536),
+        # TDM configs that must run the register kernel: row stride, LDS size
+        (9, 2881),
+        (1, 65536),
     ]
     return vals
 
@@ -89,6 +92,8 @@ def check_fused_rmsnorm_add(M, N, has_res, gemma_norm, in_dtype_str):
     ), f"y_triton has dtype={y_triton.dtype}, expected {out_dtype}"
 
     torch.testing.assert_close(y_triton, y_torch, atol=atol, rtol=rtol)
+    # A sum that is rounded before the norm stays in the tolerance, but changes many outputs.
+    assert (y_triton != y_torch).float().mean() < 0.01
     if has_res:
         torch.testing.assert_close(res_triton, res_torch, atol=atol, rtol=rtol)
 
