@@ -531,10 +531,8 @@ def gemm_a16w16(shape, backend):
         )
         lds_bytes = a_bytes + b_bytes
         if config["REGISTER_STORE"] == 0:
-            if cta_n * 2 > 1024:
-                return True  # the TDM store: a C row must fit the 1 KB LDS pad interval
             # The C tile reuses the LDS of the A and B tiles.
-            lds_bytes = max(lds_bytes, padded_bytes(1, cta_m, cta_n, cta_n, 8))
+            lds_bytes = max(lds_bytes, tdm_store_lds_bytes(cta_m, cta_n, 2))
         return lds_bytes > _LDS_CAP_BYTES["gfx1250"]
 
     return call, (x, w, bias, y), should_skip
