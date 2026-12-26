@@ -131,6 +131,7 @@ _BACKWARD_COMPAT_MAP = {
     "fused_mul_add": "fusions.fused_mul_add",
     "fused_qk_concat": "fusions.fused_qk_concat",
     "fused_rmsnorm_add": "fusions.fused_rmsnorm_add",
+    "normalization.fused_rmsnorm_add": "fusions.fused_rmsnorm_add",
     # MOE modules (moe/)
     "moe_op_gemm_a8w4": "moe.moe_op_gemm_a8w4",
     "moe_op_gemm_a8w8": "moe.moe_op_gemm_a8w8",
