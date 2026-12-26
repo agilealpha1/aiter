@@ -94,7 +94,10 @@ without `tl.dot` takes `BLOCK_SIZE_M/N` below 8 (the `gemm_a16w32` fp32 FMA kern
 logical K, so no K transform is needed). The function builds the inputs once with the `op_tests`
 generator, preallocates the output, and returns `(call, inputs, should_skip)`;
 `should_skip(config)` holds what the kernel asserts (block multiples, buffer clamps). Output
-resets and derived keys live in `call`. Keep everything about a kernel inside that one function;
+resets and derived keys live in `call`. Keep everything about a kernel inside that one function,
+except a rule that several kernels share: a module function such as `tdm_store_lds_bytes`, or
+`a8w8_blockscale_gfx1250_skip` for two wrappers of one Gluon kernel. A key of which the Gluon
+kernel takes one value gets a one-value `gluon_candidates` list, so the full product stays small;
 the `kernels.py` docstring has a complete example. Then run the checks below.
 
 ## Adding a key

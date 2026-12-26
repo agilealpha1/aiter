@@ -281,14 +281,9 @@ def shuffle_scale_gemm_128row(scales: torch.Tensor) -> torch.Tensor:
 
 
 def shuffle_scale_gemm_gfx1250(scales: torch.Tensor, scale_mode: str) -> torch.Tensor:
-    """Shuffle (rows, K//32) e8m0 GEMM scales into a gfx1250 Gluon SCALE_MODE layout.
-
-    scale_mode "n8k0" is aiter.ops.shuffle.shuffle_scale, "n32k4" is
-    aiter.ops.shuffle.shuffle_mxfp8fp4_scale and "128row" is
-    shuffle_scale_gemm_128row. Each pads the rows with e8m0 1.0.
+    """Shuffle (rows, K//32) e8m0 GEMM scales into the gfx1250 Gluon layout scale_mode.
 
     Returns: (padded rows // stripe rows, (K//32) * stripe rows), the dtype of scales.
-    The stripe is 128 rows for "128row", else 32.
     """
     shuffle = {
         "n8k0": shuffle_scale,
