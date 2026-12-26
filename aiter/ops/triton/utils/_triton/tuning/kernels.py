@@ -49,7 +49,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from _utils import cdiv, specialized_filename
+from _utils import cdiv, next_pow2, specialized_filename
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), *([".."] * 6)))
 KERNELS = {}
@@ -235,6 +235,8 @@ def a8w8_blockscale_gfx1250_skip(config, K, b_preshuffled):
     # The split-K the wrapper launches: it can lower NUM_KSPLIT and round the splits.
     launched = compute_splitk_params(dict(config), K)
     block_k, num_buffers = launched["BLOCK_SIZE_K"], config["NUM_BUFFERS"]
+    if block_k != min(next_pow2(K), 128):
+        return True  # the wrapper asserts BLOCK_SIZE_K == GROUP_K, K rounded up to a power of 2
     k_tiles = cdiv(launched["SPLITK_BLOCK_SIZE"], block_k)
     c_bytes = 4 if launched["NUM_KSPLIT"] > 1 else 2  # fp32 split-K partials, else bf16
     block_m, block_n = config["BLOCK_SIZE_M"], config["BLOCK_SIZE_N"]
@@ -258,10 +260,8 @@ def a8w8_blockscale_gfx1250_skip(config, K, b_preshuffled):
     lds_bytes = num_buffers * (cta_m * (block_k + 8) + cta_n * b_row)
     lds_bytes += 4 * cta_n + (4 * cta_m if a_scales_in_lds else 0)
     if config["REGISTER_STORE"] == 0:
-        if cta_n * c_bytes > 1024:
-            return True  # the TDM store: a C row must fit the 1 KB LDS pad interval
-        if cta_m * (cta_n + 8) * c_bytes > _LDS_CAP_BYTES["gfx1250"]:
-            return True  # the TDM store stages the C tile in LDS
+        # The TDM store stages the C tile in LDS.
+        lds_bytes = max(lds_bytes, tdm_store_lds_bytes(cta_m, cta_n, c_bytes))
     return lds_bytes > _LDS_CAP_BYTES["gfx1250"]
 
 
@@ -825,8 +825,9 @@ def gemm_a8w8_preshuffle(shape, backend):
         "gfx1250-strict",
     ),
     gluon_candidates={
-        "num_stages": [2, 3, 4, 6]
-    },  # gfx950 gluon reads it as NUM_STAGES, at least 2
+        "num_stages": [2, 3, 4, 6],  # gfx950 gluon reads it as NUM_STAGES, at least 2
+        "BLOCK_SIZE_K": [128],  # the scale block is 128 wide
+    },
     cta_split=num_ctas_cta_split,
 )
 def gemm_a8w8_blockscale(shape, backend):
@@ -888,6 +889,7 @@ def gemm_a8w8_blockscale(shape, backend):
         "gfx1250-strict",
     ),
     gluon_ignored_keys=("kernel_type",),  # gfx1250 has one blockscale kernel
+    gluon_candidates={"BLOCK_SIZE_K": [128]},  # the scale block is 128 wide
     cta_split=num_ctas_cta_split,
 )
 def gemm_a8w8_blockscale_preshuffle(shape, backend):
