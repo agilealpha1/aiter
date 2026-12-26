@@ -1180,8 +1180,6 @@ def gemm_afp8wfp8_preshuffle(shape, backend):
             return True  # 16x16 WMMA tiles per CTA; the preshuffled B is indexed in N // 16
         if max(block_m * block_k, block_n * block_k, block_m * block_n) > 1 << 20:
             return True  # Triton's largest tensor
-        if config["REGISTER_STORE"] == 0 and cta_n * c_bytes > 1024:
-            return True  # the TDM store: a C row must fit the 1 KB LDS pad interval
         # LDS of one CTA: the A tiles (16 bytes of pad per row), the B tiles, one B-scale
         # slab of the cluster tile and one A-scale slab. Only transposed x_scales use the
         # A-scale slab (up to 32 KiB, else the kernel reads them from memory), but they
@@ -1198,12 +1196,11 @@ def gemm_afp8wfp8_preshuffle(shape, backend):
         )
         if lds_bytes > _LDS_CAP_BYTES["gfx1250"]:
             return True
-        # The TDM store stages the C tile of a CTA in LDS (8 elements of pad per row).
         if (
             config["REGISTER_STORE"] == 0
-            and cta_m * (cta_n + 8) * c_bytes > _LDS_CAP_BYTES["gfx1250"]
+            and tdm_store_lds_bytes(cta_m, cta_n, c_bytes) > _LDS_CAP_BYTES["gfx1250"]
         ):
-            return True
+            return True  # the TDM store stages the C tile in LDS
         if num_buffers < 2:
             return True  # the wrapper raises it to 2 anyway
         if num_buffers > k_tiles + 1:
