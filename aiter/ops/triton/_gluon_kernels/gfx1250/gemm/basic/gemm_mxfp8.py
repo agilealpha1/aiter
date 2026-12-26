@@ -491,19 +491,7 @@ def gemm_mxfp8_preshuffle_gfx1250(
 ):
     """FP8 x FP8 GEMM with preshuffled weights: C = (A * a_scale) @ (B * b_scale).T.
 
-    A is fp8 e4m3 (M, K). B is fp8 e4m3, preshuffled on the host into (N // 16, K * 16).
-    SCALE_MODE gives the layout of the e8m0 scales:
-      - "block": A scales per A_SCALE_K_GROUP (32 or 128) elements along K, (M, K // group)
-        (stored transposed with A_SCALE_TRANSPOSED), and compact 128x128 B scales
-        (N // 128, K // 128). The kernel expands both to one scale per 32 elements.
-      - "n8k0", "n32k4", "128row": one scale per 32 elements along K for A and B,
-        preshuffled into that layout (see gemm/common.py). The A scales are preshuffled
-        only with A_SCALE_SHUFFLED (M >= 32), else they are (M, K // 32) row-major.
-
-    BLOCK_SIZE_M x BLOCK_SIZE_N is the tile of a cluster of num_ctas CTAs. TDM streams the
-    K tiles NUM_BUFFERS deep; each step reads its tile from LDS just before its WMMA.
-    The body does not read waves_per_eu: Triton gives it to the compiler as the
-    amdgpu-waves-per-eu hint.
+    gemm_afp8wfp8_preshuffle describes the input layouts.
     """
     K_GROUPS: gl.constexpr = BLOCK_SIZE_K // SCALE_GROUP_SIZE
     CTAS_M: gl.constexpr = cluster_shape(num_ctas, BLOCK_SIZE_M, BLOCK_SIZE_N)[0]
