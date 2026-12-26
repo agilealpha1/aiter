@@ -57,7 +57,8 @@ generator or launch to this directory: change the benchmark.
    neither empties a space). The intensity uses the HBM widths (`hbm_bits`), and `num_tiles`
    counts the workgroups that do work (cluster CTAs, the wrapper's splits through `split_count`).
    A kernel whose HBM traffic, cluster tiles or split count differ from the defaults declares
-   them in its `@kernel`. Only an arch without `PEAKS` keeps the full space. Change these rules only
+   them in its `@kernel`. Only an arch without a peak for the dot width (`dot_bits`, else the wider
+   of `bits`) keeps the full space. Change these rules only
    together with the README table. The BLOCK_SIZE_K cap is next_pow2 of the logical K (the fp4
    kernels count BLOCK_SIZE_K in elements too); the oversized-tile retry lifts it. kpack is
    pinned outside gfx942.
@@ -122,7 +123,9 @@ generator or launch to this directory: change the benchmark.
 One function in `kernels.py`, decorated with `@kernel(config_name, ...)`: `config_name` exactly as
 the kernel's `_get_config` passes it, `dims` (`("B", "M", "N", "K")` for batched), `bits` (A and B
 element widths as they sit in LDS, scales not counted), `hbm_bits` (A, B and C widths in HBM)
-when they are not `bits` and a 16-bit C (int4 weights, an fp32 atomic output), `split_count`
+when they are not `bits` and a 16-bit C (int4 weights, an fp32 atomic output), `dot_bits` when
+the dot computes on a narrower type than the wider of `bits` (an operand quantized in the
+kernel), `split_count`
 when fewer K splits do work than the config asks (`get_splitk` in the fp4 wrappers,
 `compute_splitk_params`; a NUM_KSPLIT that the wrapper ignores or leaves idle goes in
 `should_skip`), `cta_split` when a key such as
@@ -147,6 +150,7 @@ Add it to `SEARCH_SPACE`; add an alias if a family spells it differently. Nothin
     export PYTHONPATH=/path/to/aiter
     python3 -c "import _utils, kernels, space, sys; assert 'torch' not in sys.modules"
     black --check . && ruff check .
+    pytest $PYTHONPATH/op_tests/triton_tests/utils/test_tuning_space.py  # needs no GPU
     # every in-scope DEFAULT.json key is in SEARCH_SPACE
     python3 - <<'PY'
     import glob, json, kernels, space
